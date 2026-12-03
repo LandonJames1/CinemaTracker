@@ -3547,6 +3547,77 @@ Deno.serve(async (req) => {
       }, 200);
     }
 
+    // ---- Backfill people photos ----
+    // Cron-gated (x-cron-secret == CRON_SECRET, no user session). Fills People.profile_path for people
+    // saved before the movie sync started keeping photos. Asks TMDB /person/{tmdb_person_id} BY ID (the
+    // exact person, never a name search), a `limit` batch per call, never-checked rows first. Every row it
+    // asks about gets profile_checked_at, so people TMDB has no photo for aren't retried forever (the app
+    // shows their initials). Driven by .github/workflows/backfill-people-photos.yml, which loops until
+    // `remaining` is 0. Needs people_profile_path.sql to have been run first.
+    if (action === "backfill_people_photos") {
+      const provided = String(req.headers.get("x-cron-secret") ?? "").trim();
+      const expected = String(Deno.env.get("CRON_SECRET") ?? "").trim();
+      if (!expected || provided !== expected) {
+        return jsonResponse({ code: 401, message: "Invalid or missing cron secret." }, 401);
+      }
+      const TMDB_TOKEN = Deno.env.get("TMDB_READ_ACCESS_TOKEN");
+      if (!TMDB_TOKEN) {
+        return jsonResponse({ ok: false, message: "Missing TMDB_READ_ACCESS_TOKEN." }, 200);
+      }
+      const tmdbHeaders = { Authorization: `Bearer ${TMDB_TOKEN}` };
+      const limit = Math.max(1, Math.min(500, Number(body?.limit) || 300));
+
+      const { data: batch, error: batchErr } = await supabaseAdmin
+        .from("People")
+        .select("id, tmdb_person_id")
+        .is("profile_checked_at", null)
+        .not("tmdb_person_id", "is", null)
+        .order("created_at", { ascending: true })
+        .limit(limit);
+      if (batchErr) {
+        return jsonResponse({ ok: false, message: `People scan: ${batchErr.message} (has people_profile_path.sql been run?)` }, 200);
+      }
+
+      const rows = Array.isArray(batch) ? batch : [];
+      let found = 0;
+      let noPhoto = 0;
+      let failed = 0;
+      const CONCURRENCY = 8;
+      for (let i = 0; i < rows.length; i += CONCURRENCY) {
+        await Promise.all(rows.slice(i, i + CONCURRENCY).map(async (r) => {
+          try {
+            const res = await fetch(`https://api.themoviedb.org/3/person/${Number(r.tmdb_person_id)}?language=en-US`, { headers: tmdbHeaders });
+            if (!res.ok && res.status !== 404) { failed += 1; return; } // rate limit / outage: retried next run
+            const json = res.ok ? await res.json() : null; // 404 = person removed from TMDB: no photo
+            const path = json?.profile_path ? String(json.profile_path).trim() : null;
+            const { error } = await supabaseAdmin
+              .from("People")
+              .update({ profile_path: path, profile_checked_at: new Date().toISOString() })
+              .eq("id", r.id);
+            if (error) { failed += 1; return; }
+            if (path) found += 1;
+            else noPhoto += 1;
+          } catch (_) {
+            failed += 1;
+          }
+        }));
+      }
+
+      const { count, error: countErr } = await supabaseAdmin
+        .from("People")
+        .select("id", { count: "exact", head: true })
+        .is("profile_checked_at", null)
+        .not("tmdb_person_id", "is", null);
+      return jsonResponse({
+        ok: true,
+        processed: rows.length,
+        found,
+        no_photo: noPhoto,
+        failed,
+        remaining: countErr ? "unknown" : (count ?? 0),
+      }, 200);
+    }
+
     // ---- Refresh watch options (streaming platforms) for movies in users' lists ----
     // Cron-gated (x-cron-secret == CRON_SECRET, no user session). Watch providers go
     // stale (a movie leaves Netflix), so re-pull TMDb providers for the movies that
@@ -6042,6 +6113,7 @@ Deno.serve(async (req) => {
           tmdb_person_id: Number(p.id),
           name: String(p.name).trim(),
           character: String(p?.character ?? "").trim() || null,
+          profile_path: p?.profile_path ? String(p.profile_path).trim() : null,
         }));
 
       const crew = Array.isArray(creditsJson?.crew) ? creditsJson.crew : [];
@@ -6058,6 +6130,7 @@ Deno.serve(async (req) => {
             name: String(p.name).trim(),
             job: norm(p?.job),
             department: norm(p?.department),
+            profile_path: p?.profile_path ? String(p.profile_path).trim() : null,
           }));
 
         let hits = normalized.filter(primary);
@@ -6069,7 +6142,7 @@ Deno.serve(async (req) => {
         for (const h of hits) {
           if (seen.has(h.id)) continue;
           seen.add(h.id);
-          unique.push({ tmdb_person_id: h.id, name: h.name });
+          unique.push({ tmdb_person_id: h.id, name: h.name, profile_path: h.profile_path });
           if (unique.length >= max) break;
         }
         return unique;
@@ -6114,14 +6187,20 @@ Deno.serve(async (req) => {
       const tableName = PEOPLE_TABLE;
 
       // Combine cast + key crew roles, then de-dupe by tmdb_person_id.
+      // TMDB credits carry each person's headshot (profile_path); keep it so the app can show
+      // the exact person's photo by id instead of searching TMDB by name later.
       const combined = [...topCast, ...directors, ...writers, ...composers];
       const byId = new Map();
       for (const p of combined) {
         if (!Number.isFinite(Number(p?.tmdb_person_id))) continue;
         const id = Number(p.tmdb_person_id);
-        if (!byId.has(id)) byId.set(id, { tmdb_person_id: id, name: String(p?.name ?? "").trim() });
+        const photo = p?.profile_path || null;
+        if (!byId.has(id)) byId.set(id, { tmdb_person_id: id, name: String(p?.name ?? "").trim(), profile_path: photo });
+        else if (photo && !byId.get(id).profile_path) byId.get(id).profile_path = photo;
       }
       const people = Array.from(byId.values()).filter((p) => p.tmdb_person_id && p.name);
+      const photoByTmdbId = new Map(people.map((p) => [p.tmdb_person_id, p.profile_path]));
+      const checkedAt = new Date().toISOString();
 
       if (people.length === 0) {
         return {
@@ -6157,10 +6236,19 @@ Deno.serve(async (req) => {
           .filter((n) => Number.isFinite(n)),
       );
 
-      const newRows = people.filter((p) => !existingSet.has(p.tmdb_person_id));
+      const newRows = people
+        .filter((p) => !existingSet.has(p.tmdb_person_id))
+        .map((p) => ({ tmdb_person_id: p.tmdb_person_id, name: p.name, profile_path: p.profile_path, profile_checked_at: checkedAt }));
 
       if (newRows.length > 0) {
-        const { error: insErr } = await supabaseAdmin.from(tableName).insert(newRows);
+        let { error: insErr } = await supabaseAdmin.from(tableName).insert(newRows);
+        // Before people_profile_path.sql has run the photo columns don't exist yet: save the people
+        // without them rather than failing the whole movie sync.
+        if (insErr && /profile_(path|checked_at)/.test(String(insErr.message || ""))) {
+          ({ error: insErr } = await supabaseAdmin
+            .from(tableName)
+            .insert(newRows.map(({ tmdb_person_id, name }) => ({ tmdb_person_id, name }))));
+        }
         if (insErr) {
           return {
             ok: false,
@@ -6170,6 +6258,25 @@ Deno.serve(async (req) => {
           };
         }
       }
+
+      // People who were already saved but have no photo yet: store what these credits say.
+      // Best-effort; a failure here (or missing columns) never blocks the sync.
+      try {
+        const existingIds = Array.from(existingSet);
+        if (existingIds.length > 0) {
+          const { data: noPhoto, error: noPhotoErr } = await supabaseAdmin
+            .from(tableName)
+            .select("id, tmdb_person_id")
+            .in("tmdb_person_id", existingIds)
+            .is("profile_path", null);
+          if (!noPhotoErr) {
+            await Promise.all((noPhoto ?? []).map((r) => supabaseAdmin
+              .from(tableName)
+              .update({ profile_path: photoByTmdbId.get(Number(r.tmdb_person_id)) || null, profile_checked_at: checkedAt })
+              .eq("id", r.id)));
+          }
+        }
+      } catch (_) { /* photos are a nice-to-have here */ }
 
       // Fetch UUID ids for all involved tmdb_person_id values (for join tables).
       const { data: allPeopleRows, error: allPeopleErr } = await supabaseAdmin

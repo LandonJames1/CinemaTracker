@@ -168,19 +168,40 @@
             return `https://image.tmdb.org/t/p/${String(size || 'w185')}${normalized}`;
         }
 
+        // Headshot for a director/actor. First choice is the photo stored on the People row (People.profile_path,
+        // saved by TMDB person id during movie sync + the backfill_people_photos action). get_person_photos picks
+        // the row with that name YOU actually watched in that role, so a shared name never borrows someone else's
+        // face. If that person has been checked and TMDB has no photo, this returns null (the UI shows initials)
+        // and never guesses. Only people not checked yet fall back to the old name search via the swift-api
+        // `person` action (which can miss people TMDB files under another department).
         async function dashFetchPersonProfile({ name, department }) {
             const key = `${String(name || '').trim().toLowerCase()}|${String(department || '').trim().toLowerCase()}`;
             if (!key || key === '|') return null;
             if (dashPersonAvatarCache.has(key)) return dashPersonAvatarCache.get(key);
 
             let profilePath = null;
+            let settled = false;
             try {
-                const data = await callSwiftApiPublic({ action: 'person', query: name, department });
-                const results = Array.isArray(data?.results) ? data.results : [];
-                const pick = results.find((r) => String(r?.profile_path || '').trim()) || results[0] || null;
-                profilePath = pick?.profile_path ? String(pick.profile_path).trim() : null;
+                const role = String(department || '').trim().toLowerCase();
+                const { data, error } = await supabaseClient.rpc('get_person_photos', { p_names: [String(name).trim()], p_role: role || null });
+                const row = !error && Array.isArray(data) ? data[0] : null;
+                if (row && (row.profile_path || row.checked)) {
+                    profilePath = row.profile_path ? String(row.profile_path).trim() : null;
+                    settled = true;
+                }
             } catch (_) {
-                profilePath = null;
+                settled = false;
+            }
+
+            if (!settled) {
+                try {
+                    const data = await callSwiftApiPublic({ action: 'person', query: name, department });
+                    const results = Array.isArray(data?.results) ? data.results : [];
+                    const pick = results.find((r) => String(r?.profile_path || '').trim()) || results[0] || null;
+                    profilePath = pick?.profile_path ? String(pick.profile_path).trim() : null;
+                } catch (_) {
+                    profilePath = null;
+                }
             }
 
             dashPersonAvatarCache.set(key, profilePath);
