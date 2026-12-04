@@ -609,6 +609,7 @@
                     refreshAuthStateAndUI();   // keep the header avatar/title identical to other pages
                     resetHomeSearchAndFilters();
                     loadHomeForYou();   // taste-based "You Might Like" strip; falls back to loadTrendingNow() for cold-start/logged-out
+                    loadHomeWrappedBanner();   // "Your 2026 Wrapped is here" (or a progress bar to 10 ratings) — 29-wrapped.js
                 } else if (page === 'feed') {
                     root.innerHTML = this.renderFeed();
                     refreshAuthStateAndUI();
@@ -1165,7 +1166,8 @@
                         <div class="relative w-full home-hero" style="height: 62vh; margin-bottom: 1.5rem; z-index: 6000; overflow: visible;">
                             <!-- Content (Containerized) -->
                             <div class="container home-hero-inner" style="height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 2.25rem;">
-                                <div class="glass-panel home-hero-card home-hero-title-card" style="max-width: 600px; margin-bottom: 1rem;">
+                                <!-- While Wrapped is out, loadHomeWrappedBanner() (29-wrapped.js) turns this card into the Wrapped card. -->
+                                <div id="home-hero-title-card" class="glass-panel home-hero-card home-hero-title-card" style="max-width: 600px; margin-bottom: 1rem;">
                                     <span class="home-hero-eyebrow">${icons.film} Your Movie Diary</span>
                                     <h1 class="home-hero-title">Cinema<br/><span class="home-hero-title-accent">Tracker</span></h1>
                                     <p class="home-hero-sub">Search any film to log it, rate it, and build your collection.</p>
@@ -2713,6 +2715,26 @@
                                     </div>
                                 </div>
                                 <div id="admin-discover-votes-status" class="text-xs" style="margin-top:0.4rem; color:var(--text-muted);"></div>
+                                <div style="margin-top: 0.75rem; padding:0.65rem 0.75rem; border-radius:0.75rem; border:1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04);">
+                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem;">
+                                        <div style="min-width:0;">
+                                            <div class="text-sm text-white font-bold">Wrapped</div>
+                                            <div class="text-xs text-gray" style="margin-top:0.2rem;">Off: nobody. Testers: tester accounts only. Live: everyone.</div>
+                                        </div>
+                                        <select id="admin-wrapped-status" class="select-field" style="width:110px; flex-shrink:0;">
+                                            <option value="off">Off</option>
+                                            <option value="testers">Testers</option>
+                                            <option value="live">Live</option>
+                                        </select>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.6rem; flex-wrap:wrap;">
+                                        <input type="date" id="admin-wrapped-start" class="input-field" style="flex:1; min-width:130px;" aria-label="Wrapped start date">
+                                        <span class="text-xs text-gray">to</span>
+                                        <input type="date" id="admin-wrapped-end" class="input-field" style="flex:1; min-width:130px;" aria-label="Wrapped end date">
+                                        <button type="button" class="btn-glass" onclick="handleAdminWrappedSave()" style="flex-shrink:0;">Save</button>
+                                    </div>
+                                    <div id="admin-wrapped-msg" class="text-xs" style="margin-top:0.4rem; color:var(--text-muted);"></div>
+                                </div>
                             </div>
                             </div>
                         </div>

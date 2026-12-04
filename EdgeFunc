@@ -3467,6 +3467,105 @@ Deno.serve(async (req) => {
       }, 200);
     }
 
+    // ---- "Your Wrapped is ready" push ----------------------------------------
+    // Cron-gated (x-cron-secret == CRON_SECRET, no user session). Run by hand from the
+    // "Notify: Wrapped is ready" GitHub workflow at launch. Sends ONE push (+ an
+    // Activity-inbox row) to everyone who can see Wrapped and has the 10 ratings it needs
+    // (ratings of movies they WATCHED between Settings.wrapped_start and wrapped_end):
+    //   wrapped_status 'live'    → everyone eligible
+    //   wrapped_status 'testers' → only Users.wrapped_tester accounts (to try the push)
+    //   wrapped_status 'off'     → sends nothing
+    // Never sends twice: anyone with a wrapped_ready Notifications row for this year is
+    // skipped, so re-running it is safe.
+    if (action === "notify_wrapped_ready") {
+      const provided = String(req.headers.get("x-cron-secret") ?? "").trim();
+      const expected = String(Deno.env.get("CRON_SECRET") ?? "").trim();
+      if (!expected || provided !== expected) {
+        return jsonResponse({ code: 401, message: "Invalid or missing cron secret." }, 401);
+      }
+      const limit = Math.max(0, Number(body?.limit) || 0); // 0 = no cap
+
+      const { data: st, error: stErr } = await supabaseAdmin
+        .from("Settings").select("wrapped_status, wrapped_start, wrapped_end").limit(1).single();
+      if (stErr || !st) {
+        return jsonResponse({ ok: false, message: "Couldn't read the Wrapped settings. Has wrapped.sql been run?" }, 200);
+      }
+      const status = String(st.wrapped_status || "off");
+      if (status !== "live" && status !== "testers") {
+        return jsonResponse({ ok: false, message: "Wrapped is off (Settings.wrapped_status), so nothing was sent." }, 200);
+      }
+      const start = String(st.wrapped_start), end = String(st.wrapped_end);
+      const year = Number(start.slice(0, 4));
+
+      // paged read helper
+      const readAll = async (build) => {
+        const out = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await build().range(from, from + 999);
+          if (error) break;
+          const page = Array.isArray(data) ? data : [];
+          out.push(...page);
+          if (page.length < 1000) break;
+        }
+        return out;
+      };
+
+      // who watched what in the period, and which of those they rated
+      const watched = new Map(); // user_id -> Set(movie_id)
+      for (const r of await readAll(() => supabaseAdmin.from("Watch Logs").select("user_id, movie_id")
+        .gte("watch_date", start).lte("watch_date", end))) {
+        const uid = String(r?.user_id || ""), mid = String(r?.movie_id || "");
+        if (!uid || !mid) continue;
+        if (!watched.has(uid)) watched.set(uid, new Set());
+        watched.get(uid).add(mid);
+      }
+      const ratedCount = new Map();
+      for (const r of await readAll(() => supabaseAdmin.from("Movie Ratings").select("user_id, movie_id"))) {
+        const uid = String(r?.user_id || ""), mid = String(r?.movie_id || "");
+        if (watched.get(uid)?.has(mid)) ratedCount.set(uid, (ratedCount.get(uid) || 0) + 1);
+      }
+
+      let testers = null;
+      if (status === "testers") {
+        const { data: t } = await supabaseAdmin.from("Users").select("id").eq("wrapped_tester", true);
+        testers = new Set((Array.isArray(t) ? t : []).map((u) => String(u.id)));
+      }
+      const already = new Set();
+      try {
+        const { data: sent } = await supabaseAdmin.from("Notifications").select("user_id, meta").eq("type", "wrapped_ready");
+        for (const r of (Array.isArray(sent) ? sent : [])) {
+          if (Number(r?.meta?.year) === year) already.add(String(r.user_id));
+        }
+      } catch (_) {}
+
+      const eligible = [];
+      for (const [uid, n] of ratedCount) {
+        if (n < 10) continue;
+        if (testers && !testers.has(uid)) continue;
+        if (already.has(uid)) continue;
+        eligible.push(uid);
+      }
+      const targets = limit > 0 ? eligible.slice(0, limit) : eligible;
+
+      const title = `Your ${year} Wrapped is here 🎬`;
+      const msgBody = "Your year in movies is ready. Tap to watch it.";
+      let notified = 0;
+      for (const uid of targets) {
+        try {
+          const badge = await computeUnseenBadge(supabaseAdmin, uid);
+          const pushed = await sendPushToUser(supabaseAdmin, uid, { title, body: msgBody, url: "/#wrapped", badge, tag: "wrapped-ready" });
+          if (pushed > 0) notified++;
+        } catch (_) {}
+        // recorded whether or not a push went out (covers people with push off), and it's
+        // what stops a second send
+        await recordNotifications(supabaseAdmin, [{
+          user_id: uid, actor_id: null, type: "wrapped_ready", title: `${year} Wrapped`, body: msgBody, url: "/#wrapped", meta: { year },
+        }]);
+      }
+
+      return jsonResponse({ ok: true, status, year, eligible: eligible.length, sent_to: targets.length, pushed: notified }, 200);
+    }
+
     // ---- Backfill TMDB keywords for the existing catalog ----------------------
     // Cron-gated (x-cron-secret == CRON_SECRET, no user session). New movies get
     // keywords on save; this fills in movies that pre-date that. Processes the

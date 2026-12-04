@@ -217,6 +217,12 @@
                 if (/^#?recs$/i.test(hash)) { listsPendingSelectName = 'Recs'; router.navigate('lists'); return true; }
                 // The game-nudge push → open the Games hub.
                 if (/^#?games$/i.test(hash)) { router.navigate('games'); return true; }
+                // The "your Wrapped is ready" push → Home, with the story opened on top.
+                if (/^#?wrapped$/i.test(hash)) {
+                    router.navigate('home');
+                    setTimeout(() => { try { openWrapped(); } catch (_) {} }, 0);
+                    return true;
+                }
                 // The daily "you have movies to rate" reminder → Account → To Rate tab.
                 if (/^#?pending$/i.test(hash)) {
                     try { accountHomePendingTab = 'torate'; } catch (_) {}
@@ -306,6 +312,8 @@
                     try { router.clearPageCache(); router.invalidateSnapshots(); } catch (_) {}
                     // New identity → prewarm the new user's pages (a no-op when signed out).
                     try { schedulePrewarm(); } catch (_) {}
+                    // …and re-check whether Wrapped is visible to them (Home banner + More menu).
+                    try { invalidateWrappedCache(); refreshWrappedEntryPoints(); } catch (_) {}
                 }
                 refreshAuthStateAndUI();
                 loadThemeOptions().catch(() => null);
@@ -378,6 +386,9 @@
             // Warm the "You Might Like" home strip cache in the background so the first
             // Home visit paints instantly (dedupes with the Home render's own fetch).
             try { prefetchHomeForYou(); } catch (_) {}
+
+            // Show the Wrapped entry points (Home banner, More menu) if Wrapped is visible to this user.
+            try { refreshWrappedEntryPoints(); } catch (_) {}
 
             // Load the pages the user hasn't opened yet — Lists cover art, My Movies'
             // first page, the feed's first page — while they're still on Home, so the

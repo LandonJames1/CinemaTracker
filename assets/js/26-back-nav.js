@@ -108,7 +108,7 @@
             const EXCLUDED_TARGETS = [
                 'input', 'textarea', 'select', '[contenteditable="true"]',
                 '.auth-overlay', '.more-sheet-overlay', '.feed-follows-panel',
-                '.discover-card', '.rank-list', '.movie-spotlight-modal',
+                '.discover-card', '.rank-list', '.movie-spotlight-modal', '.wrapped-overlay',
             ].join(', ');
 
             let startX = 0, startY = 0, dx = 0;

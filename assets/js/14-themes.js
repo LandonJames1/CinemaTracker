@@ -659,6 +659,8 @@
                 if (Number.isFinite(hsl?.h)) root.style.setProperty('--heatmap-h', String(hsl.h));
                 if (Number.isFinite(hsl?.s)) root.style.setProperty('--heatmap-s', `${hsl.s}%`);
             }
+            // the Home Wrapped card uses the theme's complementary color, so recolor it with the theme
+            try { if (typeof wrappedRetintHomeCard === 'function') wrappedRetintHomeCard(); } catch (_) {}
         }
 
         function applyTheme(theme) {

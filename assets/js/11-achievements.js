@@ -154,7 +154,7 @@
             const target = ADMIN_EMAIL.toLowerCase();
             const isAdmin = Boolean(current && current === target);
             panel.style.display = isAdmin ? 'block' : 'none';
-            if (isAdmin) { syncAdminSignupToggleUI(); syncAdminHideLogsToggleUI(); syncAdminDiscoverVotesUI(); }
+            if (isAdmin) { syncAdminSignupToggleUI(); syncAdminHideLogsToggleUI(); syncAdminDiscoverVotesUI(); syncAdminWrappedUI(); }
         }
 
         // ─── Admin: show/hide the bottom-left debug "Logs" button (per-device) ───

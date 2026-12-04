@@ -1,0 +1,33 @@
+name: "Notify: Wrapped is ready"
+
+# Run by hand (Actions tab → this workflow → Run workflow) on launch day. Sends ONE
+# push + an Activity-inbox row to everyone who can see Wrapped and has the 10 ratings
+# it needs. GitHub Actions is only the trigger; the swift-api `notify_wrapped_ready`
+# Edge action does the work and decides who gets it from the Wrapped settings:
+#   Settings.wrapped_status = 'live'    → everyone eligible
+#   Settings.wrapped_status = 'testers' → tester accounts only (use this to try the push)
+#   Settings.wrapped_status = 'off'     → sends nothing
+# Safe to re-run: anyone already notified for this year is skipped.
+# Reuses the existing cron secrets. No schedule on purpose.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Max people to notify this run (0 = everyone eligible)"
+        required: false
+        default: "0"
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger notify_wrapped_ready
+        env:
+          LIMIT: ${{ github.event.inputs.limit }}
+        run: |
+          curl -sS -X POST "${{ secrets.SUPABASE_FUNCTION_URL }}" \
+            -H "Content-Type: application/json" \
+            -H "apikey: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" \
+            -d "{\"action\":\"notify_wrapped_ready\",\"limit\":${LIMIT:-0}}" \
+            --fail-with-body
