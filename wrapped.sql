@@ -12,7 +12,7 @@
 --      'testers'. Only settable from the SQL editor / service role (a trigger
 --      stops users from flipping it on themselves).
 --   3. get_wrapped_status(): what the Home banner needs (can this user see
---      Wrapped, and how many of the 10 required ratings they have).
+--      Wrapped, and how many of the 15 required ratings they have).
 --   4. get_wrapped(): one user's raw rows for the period, in one call. The app
 --      (assets/js/28-wrapped-data.js) turns them into every number the pages show.
 --
@@ -62,7 +62,7 @@ create trigger users_guard_wrapped_tester
 
 -- 3) get_wrapped_status() --------------------------------------------------------
 -- visible = the status is 'live', or it's 'testers' and this account is a tester.
--- rated   = this user's ratings of movies they watched in the period (needs 10).
+-- rated   = this user's ratings of movies they watched in the period (needs 15).
 create or replace function public.get_wrapped_status()
 returns jsonb
 language plpgsql
@@ -113,7 +113,7 @@ begin
     'end',     d_end,
     'year',    extract(year from d_start)::int,
     'rated',   n_rated,
-    'needed',  10
+    'needed',  15
   );
 end;
 $$;

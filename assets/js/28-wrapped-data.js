@@ -2,7 +2,7 @@
         // Wrapped — the data side.
         //
         // fetchWrappedStatus() asks the database whether this user can see Wrapped and
-        // how many of the 10 required ratings they have (the Home banner + More tile use
+        // how many of the 15 required ratings they have (the Home banner + More tile use
         // it). fetchWrappedData() pulls the user's raw rows for the period in ONE call
         // (the get_wrapped() SQL function, wrapped.sql) and buildWrappedData() turns them
         // into the exact shape the pages read (the same shape as the prototype's sample
@@ -13,7 +13,7 @@
         // so it can be checked in Node against made-up rows.
         // ============================================================================
 
-        const WRAPPED_MIN_RATINGS = 10;
+        const WRAPPED_MIN_RATINGS = 15;
         const WRAPPED_IMG = 'https://image.tmdb.org/t/p/';
         const WRAPPED_ALL_GENRES = ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance', 'Science Fiction', 'TV Movie', 'Thriller', 'War', 'Western'];
         const WRAPPED_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

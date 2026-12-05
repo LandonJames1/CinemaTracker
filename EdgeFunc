@@ -3467,16 +3467,22 @@ Deno.serve(async (req) => {
       }, 200);
     }
 
-    // ---- "Your Wrapped is ready" push ----------------------------------------
-    // Cron-gated (x-cron-secret == CRON_SECRET, no user session). Run by hand from the
-    // "Notify: Wrapped is ready" GitHub workflow at launch. Sends ONE push (+ an
-    // Activity-inbox row) to everyone who can see Wrapped and has the 10 ratings it needs
-    // (ratings of movies they WATCHED between Settings.wrapped_start and wrapped_end):
-    //   wrapped_status 'live'    → everyone eligible
-    //   wrapped_status 'testers' → only Users.wrapped_tester accounts (to try the push)
+    // ---- Wrapped pushes: "it's ready" + "you're N movies away" ---------------------
+    // Cron-gated (x-cron-secret == CRON_SECRET, no user session). Run DAILY by the
+    // "Notify: Wrapped" GitHub workflow (and by hand at launch). Goes to EVERY account
+    // that can see Wrapped:
+    //   wrapped_status 'live'    → every account
+    //   wrapped_status 'testers' → only Users.wrapped_tester accounts (to try the pushes)
     //   wrapped_status 'off'     → sends nothing
-    // Never sends twice: anyone with a wrapped_ready Notifications row for this year is
-    // skipped, so re-running it is safe.
+    // "Rated" = ratings of movies they WATCHED between Settings.wrapped_start and wrapped_end.
+    //  - 15+ rated → ONE "your Wrapped is here" push, ever (per year): anyone with a
+    //    wrapped_ready Notifications row for this year is skipped. So whoever crosses 15
+    //    later gets theirs on the next daily run.
+    //  - under 15  → "you're N movies away" (→ Home, where the progress card is), at most
+    //    once every 5 days per person, and only until wrapped_end. Each new one REPLACES
+    //    the person's previous one in their Activity inbox, so it only ever shows the
+    //    current count.
+    // Re-running it is always safe.
     if (action === "notify_wrapped_ready") {
       const provided = String(req.headers.get("x-cron-secret") ?? "").trim();
       const expected = String(Deno.env.get("CRON_SECRET") ?? "").trim();
@@ -3484,6 +3490,10 @@ Deno.serve(async (req) => {
         return jsonResponse({ code: 401, message: "Invalid or missing cron secret." }, 401);
       }
       const limit = Math.max(0, Number(body?.limit) || 0); // 0 = no cap
+      const MIN_RATED = 15; // must match WRAPPED_MIN_RATINGS (28-wrapped-data.js) + 'needed' (wrapped.sql)
+      // The workflow runs daily at the same hour, so "4.5 days since the last one" lands
+      // every 5th day per person (half a day of slack for GitHub's start-time jitter).
+      const NUDGE_EVERY_MS = 108 * 60 * 60 * 1000;
 
       const { data: st, error: stErr } = await supabaseAdmin
         .from("Settings").select("wrapped_status, wrapped_start, wrapped_end").limit(1).single();
@@ -3492,10 +3502,11 @@ Deno.serve(async (req) => {
       }
       const status = String(st.wrapped_status || "off");
       if (status !== "live" && status !== "testers") {
-        return jsonResponse({ ok: false, message: "Wrapped is off (Settings.wrapped_status), so nothing was sent." }, 200);
+        return jsonResponse({ ok: true, status, message: "Wrapped is off (Settings.wrapped_status), so nothing was sent." }, 200);
       }
       const start = String(st.wrapped_start), end = String(st.wrapped_end);
       const year = Number(start.slice(0, 4));
+      const nudgesOpen = gamePuzzleDatePT() <= end; // no "keep rating" nudges once the period is over
 
       // paged read helper
       const readAll = async (build) => {
@@ -3525,45 +3536,74 @@ Deno.serve(async (req) => {
         if (watched.get(uid)?.has(mid)) ratedCount.set(uid, (ratedCount.get(uid) || 0) + 1);
       }
 
-      let testers = null;
-      if (status === "testers") {
-        const { data: t } = await supabaseAdmin.from("Users").select("id").eq("wrapped_tester", true);
-        testers = new Set((Array.isArray(t) ? t : []).map((u) => String(u.id)));
-      }
-      const already = new Set();
+      // everyone who can see it
+      const users = await readAll(() => {
+        let q = supabaseAdmin.from("Users").select("id").order("id");
+        if (status === "testers") q = q.eq("wrapped_tester", true);
+        return q;
+      });
+
+      // who already got "it's ready" this year, and when each person last got a nudge
+      const alreadyReady = new Set();
+      const lastNudge = new Map(); // user_id -> ms
       try {
-        const { data: sent } = await supabaseAdmin.from("Notifications").select("user_id, meta").eq("type", "wrapped_ready");
-        for (const r of (Array.isArray(sent) ? sent : [])) {
-          if (Number(r?.meta?.year) === year) already.add(String(r.user_id));
+        const sent = await readAll(() => supabaseAdmin.from("Notifications").select("user_id, type, created_at, meta")
+          .in("type", ["wrapped_ready", "wrapped_progress"]).order("created_at"));
+        for (const r of sent) {
+          if (Number(r?.meta?.year) !== year) continue;
+          const uid = String(r.user_id);
+          if (r.type === "wrapped_ready") alreadyReady.add(uid);
+          else lastNudge.set(uid, Math.max(lastNudge.get(uid) || 0, Date.parse(r.created_at) || 0));
         }
       } catch (_) {}
 
-      const eligible = [];
-      for (const [uid, n] of ratedCount) {
-        if (n < 10) continue;
-        if (testers && !testers.has(uid)) continue;
-        if (already.has(uid)) continue;
-        eligible.push(uid);
+      const now = Date.now();
+      const ready = [], behind = [];
+      let under = 0;
+      for (const u of users) {
+        const uid = String(u?.id || "");
+        if (!uid) continue;
+        const n = ratedCount.get(uid) || 0;
+        if (n >= MIN_RATED) {
+          if (!alreadyReady.has(uid)) ready.push({ uid, left: 0 });
+        } else {
+          under++;
+          if (nudgesOpen && now - (lastNudge.get(uid) || 0) >= NUDGE_EVERY_MS) behind.push({ uid, left: MIN_RATED - n });
+        }
       }
-      const targets = limit > 0 ? eligible.slice(0, limit) : eligible;
+      let jobs = [...ready, ...behind];
+      if (limit > 0) jobs = jobs.slice(0, limit);
 
-      const title = `Your ${year} Wrapped is here 🎬`;
-      const msgBody = "Your year in movies is ready. Tap to watch it.";
-      let notified = 0;
-      for (const uid of targets) {
+      const counts = { ready: 0, nudged: 0, pushed: 0 };
+      await mapWithConcurrency(jobs, 6, async (job) => {
+        const isReady = job.left <= 0;
+        const movies = `${job.left} movie${job.left === 1 ? "" : "s"}`;
+        const msg = isReady
+          ? { title: `Your ${year} Wrapped is here 🎬`, body: "Your year in movies is ready. Tap to watch it.",
+              url: "/#wrapped", tag: "wrapped-ready", type: "wrapped_ready", inbox: `${year} Wrapped` }
+          : { title: `Your ${year} Wrapped is waiting 🎬`,
+              body: `You're ${movies} away from receiving your ${year} CinemaTracker Wrapped. Rate the movies you watched in ${year} to unlock it.`,
+              url: "/#home", tag: "wrapped-progress", type: "wrapped_progress", inbox: `${year} Wrapped` };
         try {
-          const badge = await computeUnseenBadge(supabaseAdmin, uid);
-          const pushed = await sendPushToUser(supabaseAdmin, uid, { title, body: msgBody, url: "/#wrapped", badge, tag: "wrapped-ready" });
-          if (pushed > 0) notified++;
+          const badge = await computeUnseenBadge(supabaseAdmin, job.uid);
+          const pushed = await sendPushToUser(supabaseAdmin, job.uid, { title: msg.title, body: msg.body, url: msg.url, badge, tag: msg.tag });
+          if (pushed > 0) counts.pushed++;
         } catch (_) {}
+        // the inbox keeps only the newest "N movies away" row (and none once it's ready)
+        try { await supabaseAdmin.from("Notifications").delete().eq("user_id", job.uid).eq("type", "wrapped_progress"); } catch (_) {}
         // recorded whether or not a push went out (covers people with push off), and it's
-        // what stops a second send
+        // what spaces the nudges out / stops a second "ready"
         await recordNotifications(supabaseAdmin, [{
-          user_id: uid, actor_id: null, type: "wrapped_ready", title: `${year} Wrapped`, body: msgBody, url: "/#wrapped", meta: { year },
+          user_id: job.uid, actor_id: null, type: msg.type, title: msg.inbox, body: msg.body, url: msg.url,
+          meta: isReady ? { year } : { year, left: job.left },
         }]);
-      }
+        if (isReady) counts.ready++; else counts.nudged++;
+      });
 
-      return jsonResponse({ ok: true, status, year, eligible: eligible.length, sent_to: targets.length, pushed: notified }, 200);
+      return jsonResponse({
+        ok: true, status, year, accounts: users.length, still_under: under, nudges_open: nudgesOpen,
+        ready_sent: counts.ready, nudges_sent: counts.nudged, pushed: counts.pushed,
+      }, 200);
     }
 
     // ---- Backfill TMDB keywords for the existing catalog ----------------------

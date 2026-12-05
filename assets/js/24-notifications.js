@@ -204,7 +204,8 @@
                 case 'list_add': return '🎬';
                 case 'game_nudge':
                 case 'game_reminder': return '🎮';
-                case 'wrapped_ready': return '🎬';
+                case 'wrapped_ready':
+                case 'wrapped_progress': return '🎬';
                 default: return '🔔';
             }
         }

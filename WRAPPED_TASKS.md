@@ -74,7 +74,7 @@ Running list of Wrapped ideas and fixes, in Landon's words, to work through next
    - Posters and headshots come straight from TMDB, which the prototype couldn't do.
 
    **Phase 3: how people find it.**
-   - A Home banner ("Your 2026 Wrapped is here"). For someone under 10 ratings it shows a progress bar toward 10 instead (e.g. "6 of 10 ratings: rate 4 more movies to unlock your Wrapped").
+   - A Home banner ("Your 2026 Wrapped is here"). For someone under 15 ratings it shows a progress bar toward 15 instead (raised from 10 on 2026-12-04).
    - A Wrapped tile in the mobile More menu and the desktop More dropdown.
    - A one-time push notification: a new `notify_wrapped_ready` action, run from a new GitHub Actions workflow with a Run button. It sends one push per eligible user, also shows in the Activity inbox, and taps through to `#wrapped`.
 
@@ -88,7 +88,7 @@ Running list of Wrapped ideas and fixes, in Landon's words, to work through next
    **What got built:**
    - `wrapped.sql`: the Wrapped settings, the tester flag and the two database functions.
    - `assets/js/28-wrapped-data.js`: turns the rows into the page numbers.
-   - `assets/js/29-wrapped.js` + `assets/css/wrapped.css`: the story itself, plus the Home banner (with the progress bar under 10 ratings), the More menu tile (mobile and desktop), and Wrapped controls in the Settings page admin panel (Off / Testers / Live + start and end dates).
+   - `assets/js/29-wrapped.js` + `assets/css/wrapped.css`: the story itself, plus the Home banner (with the progress bar under 15 ratings), the More menu tile (mobile and desktop), and Wrapped controls in the Settings page admin panel (Off / Testers / Live + start and end dates).
    - The `notify_wrapped_ready` push action + `.github/workflows/notify-wrapped-ready.yml`.
    - `wrapped_test_seed.sql`: fills a test account.
    - CLAUDE.md is updated.

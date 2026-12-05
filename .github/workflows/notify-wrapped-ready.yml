@@ -1,19 +1,28 @@
-name: "Notify: Wrapped is ready"
+name: "Notify: Wrapped"
 
-# Run by hand (Actions tab → this workflow → Run workflow) on launch day. Sends ONE
-# push + an Activity-inbox row to everyone who can see Wrapped and has the 10 ratings
-# it needs. GitHub Actions is only the trigger; the swift-api `notify_wrapped_ready`
-# Edge action does the work and decides who gets it from the Wrapped settings:
-#   Settings.wrapped_status = 'live'    → everyone eligible
-#   Settings.wrapped_status = 'testers' → tester accounts only (use this to try the push)
-#   Settings.wrapped_status = 'off'     → sends nothing
-# Safe to re-run: anyone already notified for this year is skipped.
-# Reuses the existing cron secrets. No schedule on purpose.
+# Runs DAILY at 5:45 PM Pacific (and by hand: Actions tab → this workflow → Run workflow, e.g. to send the
+# launch push right away). GitHub Actions is only the trigger; the swift-api
+# `notify_wrapped_ready` Edge action does the work and decides who gets what:
+#   Settings.wrapped_status = 'live'    → every account
+#   Settings.wrapped_status = 'testers' → tester accounts only (use this to try the pushes)
+#   Settings.wrapped_status = 'off'     → sends nothing (so the daily run is harmless)
+# - 15+ rated movies watched in the period → ONE "your Wrapped is here" push, ever. People
+#   who reach 15 later get theirs on the next daily run.
+# - under 15 → "you're N movies away" push, at most once every 5 days per person, until
+#   Settings.wrapped_end.
+# Safe to re-run any time. Reuses the existing cron secrets.
+# Sends at 5:45 PM Pacific year-round. GitHub cron is UTC-only and 5:45 PM PT is 00:45 UTC
+# in summer (PDT) or 01:45 UTC in winter (PST), so both are scheduled and the step below
+# lets only the one matching today's Pacific offset through (checked against the cron that
+# fired, not the clock, so a late-starting run still counts).
 on:
+  schedule:
+    - cron: '45 0 * * *'   # 5:45 PM PDT (summer)
+    - cron: '45 1 * * *'   # 5:45 PM PST (winter)
   workflow_dispatch:
     inputs:
       limit:
-        description: "Max people to notify this run (0 = everyone eligible)"
+        description: "Max people to notify this run (0 = everyone due one)"
         required: false
         default: "0"
 
@@ -24,7 +33,11 @@ jobs:
       - name: Trigger notify_wrapped_ready
         env:
           LIMIT: ${{ github.event.inputs.limit }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
+          ZONE=$(TZ=America/Los_Angeles date +%Z)
+          if [ "$SCHEDULE" = "45 0 * * *" ] && [ "$ZONE" != "PDT" ]; then echo "Winter: the 01:45 UTC run sends today."; exit 0; fi
+          if [ "$SCHEDULE" = "45 1 * * *" ] && [ "$ZONE" != "PST" ]; then echo "Summer: the 00:45 UTC run sends today."; exit 0; fi
           curl -sS -X POST "${{ secrets.SUPABASE_FUNCTION_URL }}" \
             -H "Content-Type: application/json" \
             -H "apikey: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \

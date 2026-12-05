@@ -3922,8 +3922,8 @@
         // While Wrapped is visible to this user (live, or they're a tester), the Home hero's
         // "Your Movie Diary / CinemaTracker" title card BECOMES the Wrapped card: same spot, size
         // and style. Its accents use the exact COMPLEMENT of the user's theme color (hue turned
-        // 180°), so it stands out against whatever theme they picked. Under 10 ratings the same
-        // card shows a progress bar toward 10 instead of the Watch button.
+        // 180°), so it stands out against whatever theme they picked. Under 15 ratings the same
+        // card shows a progress bar toward 15 instead of the Watch button.
         let wrappedHomeCardOriginal = null; // the card's normal content, put back if Wrapped turns off
 
         // an rgb triple for any CSS color (the theme helper first, else let the browser resolve it)

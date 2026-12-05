@@ -223,6 +223,9 @@
                     setTimeout(() => { try { openWrapped(); } catch (_) {} }, 0);
                     return true;
                 }
+                // The "you're N movies away from your Wrapped" push → Home, where the
+                // Wrapped card shows the progress bar.
+                if (/^#?home$/i.test(hash)) { router.navigate('home'); return true; }
                 // The daily "you have movies to rate" reminder → Account → To Rate tab.
                 if (/^#?pending$/i.test(hash)) {
                     try { accountHomePendingTab = 'torate'; } catch (_) {}

@@ -229,6 +229,11 @@
             opacity: 0.9;
         }
         .home-hero-title-card { padding: 1.5rem 1.6rem; }
+        /* The hero is AT LEAST 62vh (min-height, inline in renderHome) with its cards
+           bottom-aligned. When the cards are taller than that (a short window, or the
+           taller Wrapped card), the hero grows DOWNWARD instead of the cards running up
+           under the fixed navbar, and this padding keeps a gap below the nav. */
+        .home-hero-inner { padding-top: 2rem; }
         /* Search card must NOT clip its contents — the results dropdown overflows
            below the card and needs to stay visible + scrollable. */
         .home-hero-search-card { padding: 0.65rem; overflow: visible; }
@@ -3920,6 +3925,7 @@
             .page-title-card { width: 100%; flex: 1 1 100%; }
             .home-hero-inner {
                 height: auto !important;
+                min-height: 0 !important;
                 justify-content: flex-start !important;
                 padding-top: 1rem;
                 padding-bottom: 1rem !important;

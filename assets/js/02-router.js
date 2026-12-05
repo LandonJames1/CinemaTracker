@@ -1163,9 +1163,9 @@
                     <div>
                         <div class="fade-in">
                         <!-- Hero (Full Width) -->
-                        <div class="relative w-full home-hero" style="height: 62vh; margin-bottom: 1.5rem; z-index: 6000; overflow: visible;">
+                        <div class="relative w-full home-hero" style="margin-bottom: 1.5rem; z-index: 6000; overflow: visible;">
                             <!-- Content (Containerized) -->
-                            <div class="container home-hero-inner" style="height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 2.25rem;">
+                            <div class="container home-hero-inner" style="min-height: 62vh; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 2.25rem;">
                                 <!-- While Wrapped is out, loadHomeWrappedBanner() (29-wrapped.js) turns this card into the Wrapped card. -->
                                 <div id="home-hero-title-card" class="glass-panel home-hero-card home-hero-title-card" style="max-width: 600px; margin-bottom: 1rem;">
                                     <span class="home-hero-eyebrow">${icons.film} Your Movie Diary</span>

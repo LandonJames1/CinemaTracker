@@ -5,7 +5,8 @@
 --
 -- How to use:
 --   1. Make a test account (Supabase dashboard → Authentication → Add user, or sign up in the app).
---   2. Put that email in test_email below and run this in the Supabase SQL editor.
+--   2. Put that email in test_email below, set movie_count (how many movies it rated),
+--      and run this in the Supabase SQL editor.
 --   3. In the app's Settings page admin panel, set Wrapped to "Testers" and Save.
 --   4. Log in as the test account: the Wrapped banner is at the top of Home.
 --
@@ -14,7 +15,7 @@
 --   contents, drafts, earned achievements, taste profile and cached Home picks.
 --   Then fills:
 --   - marks it as a Wrapped tester (Users.wrapped_tester = true)
---   - ~140 random catalog movies "watched" on random 2026 dates (about 1 in 10 in a
+--   - movie_count random catalog movies "watched" on random 2026 dates (about 1 in 10 in a
 --     theater, a few rewatches), each with a made-up rating and a short review
 --   - 12 other random movies on its Bucket List
 --   Ratings lean on plot and pacing, so the "moves your score most" page has a shape.
@@ -26,6 +27,7 @@
 do $$
 declare
   test_email text := 'REPLACE_WITH_TEST_ACCOUNT_EMAIL';
+  movie_count int := 140;   -- how many movies it rated: 15 = the fewest Wrapped shows (under 15 shows the "rate N more" card)
   uid uuid;
   bucket_id uuid;
   m record;
@@ -81,7 +83,7 @@ begin
       from public."Movies" mv
      where mv.poster_path is not null and coalesce(mv.runtime_minutes, 0) > 0
      order by random()
-     limit 140
+     limit movie_count
   loop
     d := date '2026-01-01' + (random() * 333)::int;
     base := 50 + random() * 45;
