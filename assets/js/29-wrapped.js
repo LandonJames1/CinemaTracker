@@ -3994,11 +3994,11 @@
             const have = Math.min(Number(st.rated) || 0, need);
             const left = need - have;
             const film = (typeof icons !== 'undefined' && icons.film) || '';
-            const head = `<span class="home-hero-eyebrow">${film} Your ${year} Wrapped</span>
-                <h1 class="home-hero-title">Your year<br/><span class="home-hero-title-accent">in film</span></h1>`;
+            const head = `<span class="home-hero-eyebrow">${film} Your year in film</span>
+                <h1 class="home-hero-title">${year}<br/><span class="home-hero-title-accent">Wrapped</span></h1>`;
             card.innerHTML = left <= 0
                 ? `${head}<button type="button" class="wr-home-watch"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1 L9 5 L2 9 Z"/></svg>Watch it</button>`
-                : `${head}<p class="home-hero-sub">Rate ${left} more movie${left === 1 ? '' : 's'} you watched in ${year} to unlock it.</p>
+                : `${head}<p class="home-hero-sub">Rate <span class="wr-home-left">${left} more movie${left === 1 ? '' : 's'}</span> you watched in ${year} to unlock it.</p>
                    <div class="wr-home-progress"><span class="wr-home-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${have}"><i style="width:${(have / need * 100).toFixed(1)}%"></i></span><b>${have}/${need}</b></div>`;
             card.classList.add('is-wrapped');
             card.classList.toggle('is-ready', left <= 0);

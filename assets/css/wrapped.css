@@ -959,6 +959,62 @@ body.wrapped-open #toast { z-index: 20010; }
 .wr-home-watch svg { width: .8rem; height: .8rem; fill: currentColor; }
 .home-hero-card.is-wrapped.is-ready:hover .wr-home-watch { transform: translateX(3px); }
 .wr-home-watch:focus-visible { outline: 3px solid var(--wr-c); outline-offset: 3px; }
+/* While Wrapped is out (ready OR still locked) this card is the loudest thing on Home:
+   a bright wash + a glow that slowly breathes, a light that runs around the edge, and a
+   solid eyebrow. Ready adds a pulsing "Watch it" button; locked gets a bigger, shimmering
+   progress bar with the count to go picked out in the accent color. */
+@property --wr-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.home-hero-card.is-wrapped {
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--wr-c) 48%, transparent) 0%, transparent 62%),
+    radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, var(--wr-c2) 32%, transparent) 0%, transparent 58%),
+    linear-gradient(160deg, #1e1a21 0%, #161318 60%, #110f13 100%);
+  animation: wrHomeGlow 2.2s ease-in-out infinite alternate;
+}
+@keyframes wrHomeGlow {
+  from { transform: scale(1); box-shadow: 0 0 56px color-mix(in srgb, var(--wr-c) 45%, transparent), 0 26px 60px rgba(0, 0, 0, .55); }
+  to   { transform: scale(1.015); box-shadow: 0 0 130px color-mix(in srgb, var(--wr-c) 78%, transparent), 0 0 0 2px color-mix(in srgb, var(--wr-c) 45%, transparent), 0 26px 60px rgba(0, 0, 0, .55); }
+}
+.home-hero-card.is-wrapped::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 5px; pointer-events: none;
+  background: conic-gradient(from var(--wr-spin), var(--wr-c), var(--wr-c2) 22%, color-mix(in srgb, var(--wr-c) 25%, transparent) 40%, color-mix(in srgb, var(--wr-c) 25%, transparent) 60%, var(--wr-c2) 78%, var(--wr-c));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: wrHomeSpin 2.2s linear infinite;
+}
+@keyframes wrHomeSpin { to { --wr-spin: 360deg; } }
+.home-hero-card.is-wrapped .home-hero-eyebrow { color: var(--wr-on); background: var(--wr-c); border-color: var(--wr-c); animation: wrHomeEyebrow 1.6s ease-in-out infinite alternate; }
+@keyframes wrHomeEyebrow {
+  from { box-shadow: 0 0 10px color-mix(in srgb, var(--wr-c) 45%, transparent); }
+  to   { box-shadow: 0 0 28px color-mix(in srgb, var(--wr-c) 90%, transparent); }
+}
+/* a shine that sweeps across "Wrapped" */
+.home-hero-card.is-wrapped .home-hero-title-accent {
+  background-image: linear-gradient(105deg, var(--wr-c) 0%, var(--wr-c2) 35%, #fff 50%, var(--wr-c2) 65%, var(--wr-c) 100%);
+  background-size: 250% 100%; animation: wrHomeTitleShine 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 16px color-mix(in srgb, var(--wr-c) 55%, transparent));
+}
+@keyframes wrHomeTitleShine { 0% { background-position: 100% 0; } 55%, 100% { background-position: 0% 0; } }
+.home-hero-card.is-wrapped.is-ready .wr-home-watch { padding: .95rem 1.6rem; font-size: 1.08rem; animation: wrHomePulse 1.7s ease-out infinite; }
+@keyframes wrHomePulse {
+  0% { box-shadow: 0 10px 26px color-mix(in srgb, var(--wr-c) 35%, transparent), 0 0 0 0 color-mix(in srgb, var(--wr-c) 75%, transparent); }
+  70%, 100% { box-shadow: 0 10px 26px color-mix(in srgb, var(--wr-c) 35%, transparent), 0 0 0 24px color-mix(in srgb, var(--wr-c) 0%, transparent); }
+}
+.home-hero-card.is-wrapped .wr-home-left { color: var(--wr-c); font-weight: 800; }
+.home-hero-card.is-wrapped .wr-home-bar { height: .8rem; box-shadow: 0 0 22px color-mix(in srgb, var(--wr-c) 45%, transparent); }
+.home-hero-card.is-wrapped .wr-home-bar i { position: relative; overflow: hidden; }
+.home-hero-card.is-wrapped .wr-home-bar i::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, .85) 50%, transparent 100%);
+  transform: translateX(-100%); animation: wrHomeShimmer 1.5s ease-in-out infinite;
+}
+@keyframes wrHomeShimmer { 60%, 100% { transform: translateX(100%); } }
+.home-hero-card.is-wrapped .wr-home-progress b { font-size: 1.15rem; }
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-card.is-wrapped, .home-hero-card.is-wrapped::after, .home-hero-card.is-wrapped .wr-home-watch,
+  .home-hero-card.is-wrapped .home-hero-title-accent, .home-hero-card.is-wrapped .home-hero-eyebrow,
+  .home-hero-card.is-wrapped .wr-home-bar i::after { animation: none; }
+}
 .wr-home-progress { position: relative; display: flex; align-items: center; gap: .8rem; margin-top: 1rem; }
 .wr-home-bar { flex: 1; height: .6rem; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .wr-home-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--wr-c), var(--wr-c2)); }
