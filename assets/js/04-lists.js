@@ -2921,6 +2921,14 @@
                     showToast('Already in those lists.', { level: 'warn' });
                 }
 
+                // Picked the Bucket List here while the Movie Spotlight is open underneath?
+                // Grey out its one-tap Bucket List button to match.
+                const bucketTargeted = targetIds.some((lid) => {
+                    const row = (Array.isArray(listPickerAllLists) ? listPickerAllLists : []).find((l) => String(l?.id || '') === lid);
+                    return /^bucket list$/i.test(String(row?.list_name || '').trim());
+                });
+                if (bucketTargeted) { try { markSpotlightInBucket(); } catch (_) {} }
+
                 if (router?.currentPage === 'lists') {
                     if (listsViewMode === 'overview') await loadListsOverview().catch(() => {});
                     else await loadListsPage({ reset: false }).catch(() => {});

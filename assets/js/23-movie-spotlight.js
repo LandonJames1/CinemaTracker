@@ -28,6 +28,7 @@
             sharedListId: null,   // set ONLY when opened from a SHARED list → its members' reviews join the Friends tab
             tasteScore: null,     // set ONLY when opened from the "You Might Like" home strip → drives the "% match" tile
             myEntry: null,        // the viewer's OWN library-view row → drives the "My Review" tab (null = none/not loaded yet)
+            bucket: 'unknown',    // the footer's Bucket List button: 'unknown' | 'out' | 'in' | 'busy'
         };
 
         function spotlightTmdbImg(path, size) {
@@ -425,6 +426,7 @@
             movieSpotlightState.loading = !cached;
             movieSpotlightState.rated = !!myEntry;
             movieSpotlightState.myEntry = myEntry;
+            movieSpotlightState.bucket = 'unknown';
             movieSpotlightState.reviews = null;
             movieSpotlightState.reviewsLoading = false;
             // The My Review tab's Edit/Recommend/Delete row rides the delegated
@@ -516,9 +518,10 @@
             if (!authedUser?.id) return;
             const movie_id = await resolveDbMovieIdFromSelectedMovie(movieSpotlightState.movie);
             if (!movie_id) return;
-            const [rated, entry] = await Promise.all([
+            const [rated, entry, inBucket] = await Promise.all([
                 hasExistingMovieRating({ user_id: authedUser.id, movie_id }),
                 fetchMyLibraryEntry(authedUser.id, movie_id),
+                spotlightIsInBucketList(authedUser.id, movie_id),
             ]);
             if (token !== movieSpotlightState.token) return;
 
@@ -526,8 +529,13 @@
             // `undefined` = the query failed, so keep whatever the opener handed us;
             // `null` = there genuinely is no entry.
             if (entry !== undefined) movieSpotlightState.myEntry = entry;
+            // Same convention: a failed check leaves the button as-is (still clickable —
+            // a duplicate add just flips it to "in").
+            if (inBucket !== undefined && movieSpotlightState.bucket !== 'busy') {
+                movieSpotlightState.bucket = inBucket ? 'in' : 'out';
+            }
 
-            // Only the action row depends on `rated` — repaint it in place.
+            // Only the action row depends on `rated`/`bucket` — repaint it in place.
             const actions = document.getElementById('ms-actions');
             if (actions) actions.innerHTML = spotlightActionsHtml();
             finishSpotlightMyEntry();
@@ -563,6 +571,134 @@
             scrollSpotlightActiveTabIntoView();
         }
 
+        // Read-only "is this movie already in my Bucket List?" check for the footer
+        // button. Resolves the Bucket List id(s) without ensureBucketListForUser (which
+        // UPSERTS) — a name match, unioned with the session-cached id, mirroring the
+        // Feed's star pre-fill so an odd-cased duplicate row can't hide a match. The ids
+        // are cached per user for the session; a list can't stop being the Bucket List.
+        // Returns true/false, or undefined when a query failed.
+        let spotlightBucketListIds = { uid: null, ids: [] };
+        async function spotlightIsInBucketList(uid, movieId) {
+            const u = String(uid || '').trim();
+            const mid = String(movieId || '').trim();
+            if (!u || !mid || !supabaseClient) return undefined;
+            try {
+                if (spotlightBucketListIds.uid !== u || !spotlightBucketListIds.ids.length) {
+                    const { data, error } = await supabaseClient
+                        .from('Lists')
+                        .select('id')
+                        .eq('user_id', u)
+                        .ilike('list_name', 'bucket list');
+                    if (error) return undefined;
+                    const ids = new Set((Array.isArray(data) ? data : []).map((r) => String(r?.id || '')).filter(Boolean));
+                    if (bucketListEnsuredForUserId === u && cachedBucketListId) ids.add(String(cachedBucketListId));
+                    spotlightBucketListIds = { uid: u, ids: Array.from(ids) };
+                }
+                if (!spotlightBucketListIds.ids.length) return false;
+                const { data, error } = await supabaseClient
+                    .from('Movie Lists')
+                    .select('list_id')
+                    .in('list_id', spotlightBucketListIds.ids)
+                    .eq('movie_id', mid)
+                    .limit(1);
+                if (error) return undefined;
+                return Array.isArray(data) && data.length > 0;
+            } catch (_) {
+                return undefined;
+            }
+        }
+
+        // Rightmost button of the footer's bottom row. Once the movie is in the Bucket
+        // List it's greyed out + disabled with a check, so it can't be added twice.
+        function spotlightBucketBtnHtml() {
+            const st = movieSpotlightState.bucket;
+            if (st === 'in') {
+                return `<button type="button" class="ms-action ms-action-secondary ms-action-bucket is-in" disabled aria-label="Already in your Bucket List" title="Already in your Bucket List">${icons.checkCircle}<span class="ms-action-lbl">In Bucket List</span></button>`;
+            }
+            if (st === 'busy') {
+                return `<button type="button" class="ms-action ms-action-secondary ms-action-bucket" disabled>${icons.loader}<span class="ms-action-lbl">Adding…</span></button>`;
+            }
+            return `<button type="button" class="ms-action ms-action-secondary ms-action-bucket" onclick="movieSpotlightAction('bucket', this)" aria-label="Add to Bucket List" title="Add to Bucket List">${icons.star}<span class="ms-action-lbl">Bucket List</span></button>`;
+        }
+
+        function setSpotlightBucketState(st) {
+            movieSpotlightState.bucket = st;
+            const btn = document.querySelector('#ms-actions .ms-action-bucket');
+            if (btn) btn.outerHTML = spotlightBucketBtnHtml();
+        }
+
+        // One-tap add to the Bucket List — the same path the Discover right-swipe uses
+        // (ensure the list → sync the movie into the catalog → add). Keeps the spotlight
+        // open; the button itself flips to the greyed "in" state.
+        async function spotlightAddToBucket() {
+            if (guardGuestWrite()) return;
+            const st = movieSpotlightState.bucket;
+            if (st === 'in' || st === 'busy') return;
+            const movie = movieSpotlightState.movie;
+            if (!movie) return;
+
+            let user = null;
+            let accessToken = null;
+            try {
+                ({ user, accessToken } = await requireAuthOrThrow());
+            } catch (_) {
+                openAuthModal();
+                return;
+            }
+            if (!user?.id || !accessToken) { openAuthModal(); return; }
+
+            const token = movieSpotlightState.token;
+            setSpotlightBucketState('busy');
+            try {
+                const bucketId = await ensureBucketListForUser({ user_id: user.id });
+                if (!bucketId) throw new Error('No Bucket List found.');
+                const merged = spotlightMerged();
+                const tmdbId = getTmdbIdFromSelectedMovie(movie);
+                const movieId = await ensureMovieFullySyncedForLists({
+                    accessToken,
+                    title: merged.title || movie.title,
+                    release_year: merged.year ?? movie.year ?? movie.release_year ?? null,
+                    tmdb_id: tmdbId,
+                    movie_id: isUuidLike(movie?.id) ? movie.id : (movie?.db_movie_id || null),
+                });
+                if (!movieId) throw new Error('Could not sync this movie.');
+
+                let already = false;
+                try {
+                    await addMovieToList({ user_id: user.id, list_id: bucketId, movie_id: movieId });
+                } catch (err) {
+                    if (/duplicate|unique/i.test(String(err?.message || err))) already = true;
+                    else throw err;
+                }
+
+                // Keep the Feed's Bucket List stars in step.
+                try {
+                    feedBucketMovieIds.add(String(movieId));
+                    if (tmdbId) feedBucketTmdbIds.add(String(tmdbId));
+                    markFeedBucketButtons(movieId);
+                } catch (_) {}
+
+                showToast(already ? 'Already in your Bucket List' : 'Added to Bucket List', { level: 'success', durationMs: 1400 });
+                if (token === movieSpotlightState.token) setSpotlightBucketState('in');
+
+                if (router?.currentPage === 'lists' && listsViewMode === 'overview') {
+                    loadListsOverview().catch(() => {});
+                }
+            } catch (err) {
+                try { emitLog('error', `Spotlight bucket add failed: ${String(err?.message || err)}`); } catch (_) {}
+                showToast('Could not add to Bucket List', { level: 'warn' });
+                if (token === movieSpotlightState.token) setSpotlightBucketState('out');
+            }
+        }
+
+        // Called by the Add to List picker after it saves while the spotlight is open
+        // underneath, so adding to the Bucket List from there greys this button too.
+        function markSpotlightInBucket() {
+            const overlay = document.getElementById('movie-spotlight-overlay');
+            if (!overlay || overlay.style.display === 'none') return;
+            setSpotlightBucketState('in');
+        }
+
         function spotlightActionsHtml() {
             const rated = movieSpotlightState.rated;
             const primary = rated
@@ -572,9 +708,10 @@
                    <button type="button" class="ms-action ms-action-primary" onclick="movieSpotlightAction('new', this)">${icons.plusCircle} Log as New Entry</button>`;
             return `
                 <div class="ms-actions-row ms-actions-primary">${primary}</div>
-                <div class="ms-actions-row">
-                    <button type="button" class="ms-action ms-action-secondary" onclick="movieSpotlightAction('recommend')">${icons.users} Recommend</button>
-                    <button type="button" class="ms-action ms-action-secondary" onclick="movieSpotlightAction('list')">${icons.plusCircle} Add to List</button>
+                <div class="ms-actions-row ms-actions-trio">
+                    <button type="button" class="ms-action ms-action-secondary" onclick="movieSpotlightAction('recommend')">${icons.users}<span class="ms-action-lbl">Recommend</span></button>
+                    <button type="button" class="ms-action ms-action-secondary" onclick="movieSpotlightAction('list')">${icons.plusCircle}<span class="ms-action-lbl">Add to List</span></button>
+                    ${spotlightBucketBtnHtml()}
                 </div>`;
         }
 
@@ -626,6 +763,8 @@
                 });
                 return;
             }
+
+            if (kind === 'bucket') { spotlightAddToBucket().catch(() => {}); return; }
 
             if (kind !== 'list' && kind !== 'recommend') closeMovieSpotlight();
             try {

@@ -8408,6 +8408,24 @@
             border-color: color-mix(in srgb, var(--brand) 45%, rgba(255,255,255,0.12));
         }
 
+        /* One-tap Bucket List (rightmost in the bottom row). Once the movie is in the
+           list it greys out with a green check and stops responding. */
+        .ms-action-bucket.is-in,
+        .ms-action-bucket.is-in:hover {
+            color: rgba(244,244,245,0.37);
+            background: #18181b;
+            border-color: rgba(255,255,255,0.03);
+            box-shadow: none;
+            filter: saturate(0.65);
+            font-weight: 600;
+            cursor: default;
+            transform: none;
+        }
+        .ms-action-bucket.is-in svg { color: rgba(74,222,128,0.75); }
+        .ms-action-bucket.is-in:active { transform: none; }
+        .ms-action-bucket:disabled:not(.is-in) { cursor: progress; opacity: 0.85; }
+        .ms-action-lbl { white-space: nowrap; }
+
         @media (max-width: 768px) {
             .movie-spotlight-modal {
                 width: 100%; max-width: 100%;
@@ -8425,6 +8443,22 @@
             .ms-poster { flex-basis: 92px; width: 92px; height: 138px; }
             .ms-title { font-size: 1.4rem; }
             .ms-tabs, .ms-panel, .ms-actions { padding-left: 1.1rem; padding-right: 1.1rem; }
+            /* The 3-up bottom row is too narrow on a phone for icon-beside-label, so
+               each button becomes a compact tile: icon above label. */
+            .ms-actions-trio { gap: 0.5rem; }
+            .ms-actions-trio .ms-action {
+                min-width: 0;
+                flex-direction: column;
+                gap: 0.3rem;
+                min-height: 58px;
+                padding: 0.5rem 0.3rem;
+                font-size: 0.78rem;
+            }
+            .ms-actions-trio .ms-action svg { width: 18px; height: 18px; }
+            .ms-actions-trio .ms-action-lbl { line-height: 1.1; }
+            /* "In Bucket List" is the longest label — let it wrap on the narrowest
+               phones rather than spill out of its tile. */
+            .ms-actions-trio .ms-action-bucket.is-in .ms-action-lbl { white-space: normal; text-align: center; }
             /* Tabs are CONTENT-WIDTH with EVENLY DISTRIBUTED space — not equal columns.
                Equal columns (`flex: 1 1 0`) centre each label inside its own equal box,
                so the visible gap between two labels is whatever their lengths leave
