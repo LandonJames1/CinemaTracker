@@ -1210,7 +1210,7 @@
                                             <option value="PG-13">PG-13</option>
                                             <option value="R">R</option>
                                             <option value="NC-17">NC-17</option>
-                                            <option value="NR">NR / Unrated</option>
+                                            <option value="NR">NR</option>
                                         </select>
                                         <button type="button" class="btn btn-outline" style="width: 100%; height:38px; padding: 0 0.8rem; border-radius: 0.85rem; font-size: 0.85rem; font-weight: 700;" onclick="clearSearchFilters()">Clear</button>
                                         <button type="button" class="btn btn-primary" style="width: 100%; height:38px; padding: 0 0.8rem; border-radius: 0.85rem; font-size: 0.85rem; font-weight: 800;" onclick="applySearchFilters()">Apply Filters</button>
@@ -1624,6 +1624,7 @@
                                                     <option value="PG-13" ${String(m.mpa).trim() === 'PG-13' ? 'selected' : ''}>PG-13</option>
                                                     <option value="R" ${String(m.mpa).trim() === 'R' ? 'selected' : ''}>R</option>
                                                     <option value="NC-17" ${String(m.mpa).trim() === 'NC-17' ? 'selected' : ''}>NC-17</option>
+                                                    <option value="NR" ${String(m.mpa).trim() === 'NR' ? 'selected' : ''}>NR</option>
                                                 </select>
                                             `}
                                         </div>
