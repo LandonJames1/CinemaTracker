@@ -953,6 +953,15 @@
                 try {
                     showLoadingOverlay('Hang tight — fetching your existing entry…');
                     if (!supabaseClient) throw new Error('Supabase SDK failed to load.');
+
+                    // Start the details fetch NOW, alongside the DB reads below — it's the
+                    // only source of the IMDb rating (the Movies row has none), and it's
+                    // usually already cached from the Spotlight this was opened from.
+                    const earlyTmdbId = Number(m?.tmdb_id ?? getTmdbIdFromSelectedMovie(m) ?? NaN);
+                    const earlyDetailsPromise = (Number.isFinite(earlyTmdbId) && earlyTmdbId > 0)
+                        ? prefetchMovieDetails(earlyTmdbId)
+                        : null;
+
                     const { user: authedUser } = await requireAuthOrThrow();
 
                     // Resolve DB movie UUID using tmdb_id -> Movies.id mapping (read-only).
@@ -1051,7 +1060,7 @@
                     let resolvedGenre = String(coalesceGenre(movieRow) ?? '').trim();
 
                     // `Movies` stores only release_year; the full date (which floors the
-                    // watch-date pickers) rides along only if details get fetched below.
+                    // watch-date pickers) comes from the details fetch below.
                     let resolvedReleaseDate = String(m?.release_date ?? '').trim();
 
                     let resolvedPosterPath = String(
@@ -1064,16 +1073,17 @@
                     ).trim();
 
                     const tmdb_id = Number(movieRow?.tmdb_id ?? m?.tmdb_id ?? getTmdbIdFromSelectedMovie(m) ?? null);
-                    const needsTmdbDetails = (
-                        (!resolvedDirector) ||
-                        isGenrePlaceholder(resolvedGenre) ||
-                        (!resolvedPosterPath)
-                    ) && (Number.isFinite(tmdb_id) && tmdb_id > 0);
 
-                    if (needsTmdbDetails) {
+                    // ALWAYS read details when we have a tmdb_id: the IMDb rating lives only
+                    // there. (This used to run only when director/genre/poster were missing,
+                    // so a fully-populated movie opened the form with IMDb stuck at 0.)
+                    // The director/genre/poster backfills below stay fill-blank-only.
+                    if (Number.isFinite(tmdb_id) && tmdb_id > 0) {
                         try {
                             // Cached when the movie's spotlight was just open (or hovered).
-                            const details = await prefetchMovieDetails(tmdb_id);
+                            const details = (earlyDetailsPromise && tmdb_id === earlyTmdbId)
+                                ? await earlyDetailsPromise
+                                : await prefetchMovieDetails(tmdb_id);
 
                             if (!resolvedDirector) {
                                 resolvedDirector = String(details?.director || '').trim();
