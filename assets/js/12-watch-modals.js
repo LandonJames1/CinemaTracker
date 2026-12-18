@@ -481,9 +481,8 @@
                     saveBtn.disabled = true;
                     saveBtn.setAttribute('aria-disabled', 'true');
                 }
-                overlay.querySelectorAll('[data-watch-method-option="true"]').forEach((btn) => {
-                    btn.classList.remove('selected');
-                    btn.setAttribute('aria-pressed', 'false');
+                overlay.querySelectorAll('[data-watch-method-option]').forEach((btn) => {
+                    setModalOptionSelected(btn, false);
                 });
             } catch (_) {}
 
@@ -498,10 +497,8 @@
 
             try {
                 overlay.setAttribute('data-has-selection', watchMethodPendingSelection ? 'true' : 'false');
-                overlay.querySelectorAll('[data-watch-method-option="true"]').forEach((btn) => {
-                    const isSelected = String(btn.textContent || '').trim() === watchMethodPendingSelection;
-                    btn.classList.toggle('selected', isSelected);
-                    btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+                overlay.querySelectorAll('[data-watch-method-option]').forEach((btn) => {
+                    setModalOptionSelected(btn, btn.getAttribute('data-watch-method-option') === watchMethodPendingSelection);
                 });
                 const saveBtn = document.getElementById('watch-method-save');
                 if (saveBtn) {
